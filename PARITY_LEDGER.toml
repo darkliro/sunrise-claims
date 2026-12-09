@@ -1,0 +1,386 @@
+# GriefPrevention / Lands parity ledger for sunrise-claims.
+#
+# One [[row]] per unit of behaviour that has to exist here:
+#   kind = "command"  a player-facing command (root name + aliases)
+#   kind = "domain"   a model, index, engine, integration or config area
+#
+# Oracle: GriefPrevention 16.18 command and claim semantics, cross-checked
+# against Lands 7 claim/trust behaviour.
+# Schema and scoring follow the Sunrise parity convention: status is
+# "done" | "partial" | "todo" | "platform" | "out-of-scope", score is
+# done = 1.0, partial = 0.5, todo/platform/out-of-scope = 0.
+# Every "done" row names at least one test file.
+
+##############################################################################
+# Commands
+##############################################################################
+
+[[row]]
+id = "cmd.claim"
+kind = "command"
+family = "claim"
+upstream = "/claim"
+aliases = ["claim"]
+usage = "[radius] [3d]"
+permission = "sunrise.claims.claim"
+status = "done"
+weight = 5
+semantics = ["handler", "usage-text", "aliases", "cooldown-free"]
+tests = ["tests/commands.rs", "tests/claims.rs"]
+notes = "Golden-shovel mode takes two corners; chunk mode claims immediately; a radius claims a square. 3D is opt-in."
+
+[[row]]
+id = "cmd.abandonclaim"
+kind = "command"
+family = "claim"
+upstream = "/abandonclaim"
+aliases = ["abandonclaim"]
+usage = ""
+permission = "sunrise.claims.abandon"
+status = "done"
+weight = 5
+semantics = ["handler", "refund", "subclaim-cascade", "ownership-check"]
+tests = ["tests/commands.rs", "tests/claims.rs"]
+notes = "Deletes the claim at the player's feet, cascades to subclaims and refunds top-level blocks."
+
+[[row]]
+id = "cmd.trust"
+kind = "command"
+family = "trust"
+upstream = "/trust"
+aliases = ["trust"]
+usage = "<player> [access|container|build|permission]"
+permission = "sunrise.claims.trust"
+status = "done"
+weight = 5
+semantics = ["handler", "default-build", "level-upgrade", "ownership-check"]
+tests = ["tests/commands.rs", "tests/protection.rs"]
+notes = "Defaults to build trust; an explicit level upgrades or downgrades the entry."
+
+[[row]]
+id = "cmd.untrust"
+kind = "command"
+family = "trust"
+upstream = "/untrust"
+aliases = ["untrust"]
+usage = "<player>"
+permission = "sunrise.claims.trust"
+status = "done"
+weight = 4
+semantics = ["handler", "idempotent", "ownership-check"]
+tests = ["tests/commands.rs"]
+notes = "Removing an absent entry succeeds and reports that the player was not trusted."
+
+[[row]]
+id = "cmd.accesstrust"
+kind = "command"
+family = "trust"
+upstream = "/accesstrust"
+aliases = ["accesstrust"]
+usage = "<player>"
+permission = "sunrise.claims.trust"
+status = "done"
+weight = 3
+semantics = ["handler", "access-level"]
+tests = ["tests/commands.rs", "tests/protection.rs"]
+notes = "Doors, buttons, levers and pressure plates only."
+
+[[row]]
+id = "cmd.containertrust"
+kind = "command"
+family = "trust"
+upstream = "/containertrust"
+aliases = ["containertrust"]
+usage = "<player>"
+permission = "sunrise.claims.trust"
+status = "done"
+weight = 4
+semantics = ["handler", "container-level"]
+tests = ["tests/commands.rs", "tests/protection.rs"]
+notes = "Containers, animals and access, but never building."
+
+[[row]]
+id = "cmd.permissiontrust"
+kind = "command"
+family = "trust"
+upstream = "/permissiontrust"
+aliases = ["permissiontrust"]
+usage = "<player>"
+permission = "sunrise.claims.trust"
+status = "done"
+weight = 4
+semantics = ["handler", "permission-level", "delegated-management"]
+tests = ["tests/commands.rs", "tests/protection.rs"]
+notes = "Lets the target manage trust and flags without transferring ownership."
+
+[[row]]
+id = "cmd.trustlist"
+kind = "command"
+family = "trust"
+upstream = "/trustlist"
+aliases = ["trustlist"]
+usage = ""
+permission = "sunrise.claims.info"
+status = "done"
+weight = 3
+semantics = ["handler", "paged-output"]
+tests = ["tests/commands.rs"]
+notes = "Lists every explicit entry on the claim at the player's feet."
+
+[[row]]
+id = "cmd.claimlist"
+kind = "command"
+family = "claim"
+upstream = "/claimlist"
+aliases = ["claimlist"]
+usage = "[player|all]"
+permission = "sunrise.claims.info"
+status = "done"
+weight = 3
+semantics = ["handler", "self-list", "admin-all", "ownership-check"]
+tests = ["tests/commands.rs"]
+notes = "Players see their own claims; admins may pass a name or `all`."
+
+[[row]]
+id = "cmd.extendclaim"
+kind = "command"
+family = "claim"
+upstream = "/extendclaim"
+aliases = ["extendclaim"]
+usage = "<blocks> [north|south|east|west|up|down]"
+permission = "sunrise.claims.extend"
+status = "done"
+weight = 4
+semantics = ["handler", "facing-default", "delta-charge", "no-shrink", "overlap-check"]
+tests = ["tests/commands.rs", "tests/claims.rs"]
+notes = "Expands in the player's facing direction unless one is given; vertical growth needs a 3D claim."
+
+[[row]]
+id = "cmd.subdivideclaims"
+kind = "command"
+family = "claim"
+upstream = "/subdivideclaims"
+aliases = ["subdivideclaims"]
+usage = ""
+permission = "sunrise.claims.subdivide"
+status = "done"
+weight = 3
+semantics = ["handler", "toggle", "must-be-inside-parent"]
+tests = ["tests/commands.rs", "tests/claims.rs"]
+notes = "Toggles subclaim mode; the next `/claim` carves a nested claim out of the parent."
+
+[[row]]
+id = "cmd.claimmode"
+kind = "command"
+family = "claim"
+upstream = "/claimmode (Lands chunk claiming)"
+aliases = ["claimmode"]
+usage = "<golden-shovel|chunk>"
+permission = "sunrise.claims.mode"
+status = "done"
+weight = 2
+semantics = ["handler", "tool-switch"]
+tests = ["tests/commands.rs"]
+notes = "Switches between two-corner and chunk claiming."
+
+##############################################################################
+# Domains
+##############################################################################
+
+[[row]]
+id = "domain.geometry"
+kind = "domain"
+family = "model"
+upstream = "GriefPrevention Claim + Lesser Boundary"
+status = "done"
+weight = 4
+semantics = ["inclusive-box", "normalisation", "contains", "intersects", "area", "volume", "chunks"]
+tests = ["tests/claims.rs", "tests/protection.rs"]
+notes = "2D claims normalise to the full vertical range; 3D claims keep their y bounds."
+
+[[row]]
+id = "domain.store"
+kind = "domain"
+family = "index"
+upstream = "GriefPrevention DataStore"
+status = "done"
+weight = 5
+semantics = ["id-allocation", "chunk-index", "deepest-claim-lookup", "remove-cascade"]
+tests = ["tests/claims.rs"]
+notes = "Point lookup returns the deepest subclaim before its parent."
+
+[[row]]
+id = "domain.overlap"
+kind = "domain"
+family = "validation"
+upstream = "GriefPrevention claim overlap rejection"
+status = "done"
+weight = 5
+semantics = ["ancestor-exempt", "sibling-rejection", "no-charge-on-failure"]
+tests = ["tests/claims.rs", "tests/protection.rs"]
+notes = "Parents and descendants may overlap; unrelated claims and siblings may not."
+
+[[row]]
+id = "domain.subclaims"
+kind = "domain"
+family = "validation"
+upstream = "GriefPrevention subdivision"
+status = "done"
+weight = 4
+semantics = ["containment", "strictly-smaller", "inherited-trust", "free"]
+tests = ["tests/claims.rs", "tests/protection.rs", "tests/commands.rs"]
+notes = "A subclaim must sit entirely inside its parent, be strictly smaller and costs no extra blocks."
+
+[[row]]
+id = "domain.claim-blocks"
+kind = "domain"
+family = "accounting"
+upstream = "GriefPrevention PlayerData claim blocks"
+status = "done"
+weight = 5
+semantics = ["accrual", "starting-balance", "spend", "refund", "bonus-owned"]
+tests = ["tests/claims.rs", "tests/economy.rs"]
+notes = "Available = accrued + purchased bonus - used; playtime accrual is rate per hour."
+
+[[row]]
+id = "domain.trust"
+kind = "domain"
+family = "model"
+upstream = "GriefPrevention trust + Lands trust levels"
+status = "done"
+weight = 5
+semantics = ["ordered-levels", "inheritance", "owner-immutable", "self-rejection"]
+tests = ["tests/claims.rs", "tests/protection.rs"]
+notes = "Access < Container < Build < Permission, inherited from parent claims."
+
+[[row]]
+id = "domain.protection-block"
+kind = "domain"
+family = "engine"
+upstream = "GriefPrevention BlockListener"
+status = "done"
+weight = 5
+semantics = ["build", "container", "access", "public-flag", "admin-claim"]
+tests = ["tests/protection.rs"]
+notes = "Trust level is compared against the minimum required by each action."
+
+[[row]]
+id = "domain.protection-pvp"
+kind = "domain"
+family = "engine"
+upstream = "GriefPrevention PvPListener"
+status = "done"
+weight = 4
+semantics = ["mutual-trust", "claim-flag", "wilderness-config"]
+tests = ["tests/protection.rs"]
+notes = "Both attacker and victim need build trust inside a claim; wilderness PvP is configurable."
+
+[[row]]
+id = "domain.protection-explosion"
+kind = "domain"
+family = "engine"
+upstream = "GriefPrevention EntityExplodeListener"
+status = "done"
+weight = 4
+semantics = ["flag", "trusted-source", "environment-deny"]
+tests = ["tests/protection.rs"]
+notes = "Explosions need the claim flag and a build-trusted source."
+
+[[row]]
+id = "domain.protection-siege"
+kind = "domain"
+family = "engine"
+upstream = "Lands siege-safe claims"
+status = "done"
+weight = 3
+semantics = ["siege-safe-flag", "siege-damage"]
+tests = ["tests/protection.rs"]
+notes = "Siege damage is denied on siege-safe land before any block damage is applied."
+
+[[row]]
+id = "domain.admin-claims"
+kind = "domain"
+family = "model"
+upstream = "GriefPrevention administrative claims"
+status = "done"
+weight = 3
+semantics = ["free", "operator-only", "protects-against-players", "server-bypass"]
+tests = ["tests/claims.rs", "tests/protection.rs"]
+notes = "Admin claims consume no blocks and only server-authoritative bypass can alter them."
+
+[[row]]
+id = "domain.golden-shovel"
+kind = "domain"
+family = "tool"
+upstream = "GriefPrevention golden shovel"
+status = "done"
+weight = 4
+semantics = ["two-corners", "pending-session", "auto-reset"]
+tests = ["tests/claims.rs", "tests/commands.rs"]
+notes = "The first click stores a pending corner; the second completes and clears it."
+
+[[row]]
+id = "domain.chunk-mode"
+kind = "domain"
+family = "tool"
+upstream = "Lands chunk claiming"
+status = "done"
+weight = 3
+semantics = ["16x16", "full-height", "immediate"]
+tests = ["tests/claims.rs", "tests/commands.rs"]
+notes = "Chunk mode claims the column under the player in one action."
+
+[[row]]
+id = "domain.economy"
+kind = "domain"
+family = "integration"
+upstream = "GriefPrevention /claimblocks buy and sell"
+status = "done"
+weight = 4
+semantics = ["withdraw", "deposit", "pricing", "refund-on-failure"]
+tests = ["tests/economy.rs"]
+notes = "Purchased blocks are tracked separately so time accrual and sales stay auditable."
+
+[[row]]
+id = "domain.vault-hook"
+kind = "domain"
+family = "integration"
+upstream = "sunrise-vault Economy"
+status = "done"
+weight = 3
+semantics = ["optional-feature", "adapter", "balance", "withdraw", "deposit"]
+tests = ["tests/economy.rs"]
+notes = "Enabled with the `vault` feature; the default build stays dependency-light."
+
+[[row]]
+id = "domain.player-directory"
+kind = "domain"
+family = "model"
+upstream = "Bukkit OfflinePlayer name lookup"
+status = "done"
+weight = 3
+semantics = ["case-insensitive", "uuid-fallback", "display-name"]
+tests = ["tests/claims.rs", "tests/commands.rs"]
+notes = "Command arguments resolve through the directory and fall back to UUID literals."
+
+[[row]]
+id = "domain.claim-flags"
+kind = "domain"
+family = "model"
+upstream = "GriefPrevention claim flags"
+status = "done"
+weight = 3
+semantics = ["pvp", "explosions", "siege-safe", "public-access", "manage-gate"]
+tests = ["tests/protection.rs"]
+notes = "Flags are changed only by the owner or a permission-trusted player."
+
+[[row]]
+id = "domain.commands"
+kind = "domain"
+family = "command"
+upstream = "GriefPrevention command dispatcher"
+status = "done"
+weight = 4
+semantics = ["parse", "usage", "unknown-command", "admin-context", "messages"]
+tests = ["tests/commands.rs"]
+notes = "Dispatch accepts lines with or without a leading slash and reports failures as text."

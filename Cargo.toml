@@ -1,0 +1,23 @@
+[package]
+name = "sunrise-claims"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "PolyForm-Shield-1.0.0"
+description = "A standalone GriefPrevention/Lands-parity land claim engine for Sunrise servers"
+publish = false
+
+[features]
+default = []
+vault = ["dep:sunrise-vault"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+sunrise-vault = { path = "../sunrise-vault", optional = true }
+
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"
+needless_range_loop = "allow"
+large_enum_variant = "allow"
