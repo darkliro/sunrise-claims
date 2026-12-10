@@ -16,7 +16,7 @@ use sunrise_plugin_sdk::events::entity::EntityDamageByEntityEvent;
 use sunrise_plugin_sdk::events::player::{InteractAction, PlayerInteractEvent};
 use sunrise_plugin_sdk::identity::{PlayerId, WorldId};
 use sunrise_plugin_sdk::manager::{Plugin, PluginContext};
-use sunrise_plugin_sdk::plugin::{CommandResult, PluginMeta};
+use sunrise_plugin_sdk::plugin::{ApiVersion, CommandResult, PluginMeta};
 use sunrise_plugin_sdk::server::ServerContext;
 use sunrise_plugin_sdk::spatial::BlockPos as SdkBlockPos;
 use uuid::Uuid;
@@ -168,7 +168,8 @@ impl ClaimsPlugin {
     }
 
     pub fn with_config(config: ClaimsConfig) -> Self {
-        let mut meta = PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"));
+        let mut meta = PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
+            .with_api_version(ApiVersion::new(3, 5));
         meta.soft_depends.push(VAULT_SOFT_DEPENDENCY.to_owned());
         Self {
             meta,
