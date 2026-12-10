@@ -81,7 +81,7 @@ pub fn dispatch(manager: &mut ClaimsManager, ctx: &CommandContext, line: &str) -
     let args: Vec<&str> = parts.collect();
     match command.to_ascii_lowercase().as_str() {
         "claim" => command_claim(manager, ctx, &args),
-        "abandonclaim" => command_abandon(manager, ctx),
+        "abandonclaim" | "unclaim" => command_abandon(manager, ctx),
         "trust" => command_trust(manager, ctx, &args, TrustLevel::Build),
         "accesstrust" => command_trust(manager, ctx, &args, TrustLevel::Access),
         "containertrust" => command_trust(manager, ctx, &args, TrustLevel::Container),

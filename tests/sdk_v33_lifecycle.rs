@@ -1,20 +1,28 @@
 //! End-to-end lifecycle test for `sunrise-claims` as an SDK v3.3.0 plugin.
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sunrise_claims::config::ClaimsConfig;
 use sunrise_claims::sdk_plugin::{ClaimsPlugin, ClaimsService};
 use sunrise_plugin_sdk::actor::{CommandActor, VecMessageSink};
-use sunrise_plugin_sdk::entity::EquipmentSlot;
+use sunrise_plugin_sdk::combat::{DamageCause, DamageSource};
+use sunrise_plugin_sdk::entity::{EntityId, EquipmentSlot};
 use sunrise_plugin_sdk::error::SdkResult;
-use sunrise_plugin_sdk::event::dispatch_event;
-use sunrise_plugin_sdk::events::block::{BlockBreakEvent, BlockPlaceEvent};
+use sunrise_plugin_sdk::event::{Cancellable, dispatch_event};
+use sunrise_plugin_sdk::events::block::{BlockBreakEvent, BlockExplodeEvent, BlockPlaceEvent};
+use sunrise_plugin_sdk::events::entity::EntityDamageByEntityEvent;
+use sunrise_plugin_sdk::events::player::{EventResult, InteractAction, PlayerInteractEvent};
 use sunrise_plugin_sdk::identity::{PlayerId, PlayerRef, WorldId};
 use sunrise_plugin_sdk::live_host::LiveServerHost;
 use sunrise_plugin_sdk::manager::{PluginManager, PluginState};
+use sunrise_plugin_sdk::pdc::NamespacedKey;
 use sunrise_plugin_sdk::plugin::CommandResult;
+use sunrise_plugin_sdk::server::Server;
 use sunrise_plugin_sdk::spatial::{BlockPos, Location};
-use sunrise_plugin_sdk::world::BlockState;
+use sunrise_plugin_sdk::world::{BlockState, MockWorld};
 use uuid::Uuid;
 
 fn dispatch(
@@ -27,6 +35,17 @@ fn dispatch(
     let result = dispatcher.dispatch(actor, host, line, &mut sink);
     *host.commands_mut() = dispatcher;
     (result, sink.messages().to_vec())
+}
+
+fn temp_data_dir(label: &str) -> PathBuf {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    std::env::temp_dir().join(format!(
+        "sunrise-claims-{label}-{}-{unique}",
+        std::process::id()
+    ))
 }
 
 fn break_event(world: &WorldId, pos: BlockPos, player: PlayerId) -> BlockBreakEvent {
@@ -53,6 +72,92 @@ fn place_event(world: &WorldId, pos: BlockPos, player: PlayerId) -> BlockPlaceEv
     }
 }
 
+fn interact_event(world: &WorldId, pos: BlockPos, player: PlayerId) -> PlayerInteractEvent {
+    PlayerInteractEvent {
+        player,
+        world: world.clone(),
+        action: InteractAction::RightClickBlock,
+        hand: EquipmentSlot::Hand,
+        clicked_block: Some(pos),
+        block_face: None,
+        item: None,
+        use_interacted_block: EventResult::Default,
+        use_item_in_hand: EventResult::Default,
+    }
+}
+
+fn explode_event(world: &WorldId, pos: BlockPos) -> BlockExplodeEvent {
+    BlockExplodeEvent {
+        pos,
+        world: world.clone(),
+        block: BlockState::air(),
+        affected_blocks: vec![pos],
+        yield_ratio: 0.0,
+        cancelled: false,
+    }
+}
+
+fn pvp_event(
+    world: &WorldId,
+    pos: BlockPos,
+    damager: EntityId,
+    victim: EntityId,
+) -> SdkResult<EntityDamageByEntityEvent> {
+    let source = DamageSource::new(
+        NamespacedKey::minecraft("player_attack")?,
+        Some(damager),
+        Some(damager),
+        Some(Location::new(
+            world.clone(),
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y),
+            f64::from(pos.z) + 0.5,
+            0.0,
+            0.0,
+        )),
+    )?;
+    Ok(EntityDamageByEntityEvent {
+        entity_id: victim,
+        damager_id: damager,
+        damage: 1.0,
+        final_damage: 1.0,
+        cause: DamageCause::EntityAttack,
+        source,
+        cancelled: false,
+    })
+}
+
+fn spawn_player_entity(
+    host: &mut LiveServerHost,
+    world: &WorldId,
+    location: Location,
+) -> SdkResult<(EntityId, PlayerId)> {
+    let kind = NamespacedKey::minecraft("player")?;
+    let mut spawned = None;
+    host.server_mut().with_world(world, &mut |view| {
+        if let Ok(id) = view.spawn_entity(kind.clone(), location.clone()) {
+            spawned = Some(id);
+        }
+    });
+    let Some(id) = spawned else {
+        return Err(sunrise_plugin_sdk::error::SdkError::PluginError(
+            "failed to spawn player entity".to_owned(),
+        ));
+    };
+    let mut uuid = None;
+    host.server_mut().with_world(world, &mut |view| {
+        view.with_entity(id, &mut |entity| {
+            uuid = Some(entity.entity_uuid().as_u128());
+        });
+    });
+    match uuid {
+        Some(uuid) => Ok((id, PlayerId::new(uuid))),
+        None => Err(sunrise_plugin_sdk::error::SdkError::EntityNotFound(
+            id.as_u64(),
+        )),
+    }
+}
+
 #[test]
 fn claims_plugin_boots_serves_commands_protects_blocks_and_tears_down() -> SdkResult<()> {
     let config = ClaimsConfig {
@@ -65,15 +170,30 @@ fn claims_plugin_boots_serves_commands_protects_blocks_and_tears_down() -> SdkRe
     let mut manager = PluginManager::new();
     manager.register(Box::new(plugin))?;
 
+    let data_dir = temp_data_dir("lifecycle");
     let mut host = LiveServerHost::new();
+    host.server_mut().set_data_dir(&data_dir);
     assert_eq!(manager.enable_all(&mut host)?, vec![ClaimsPlugin::NAME]);
     assert_eq!(
         manager.state(ClaimsPlugin::NAME),
         Some(&PluginState::Enabled)
     );
-    assert_eq!(host.commands().command_count(), 3);
+    assert_eq!(host.commands().command_count(), 7);
     assert_eq!(host.event_bus().listener_count_for::<BlockBreakEvent>(), 1);
     assert_eq!(host.event_bus().listener_count_for::<BlockPlaceEvent>(), 1);
+    assert_eq!(
+        host.event_bus().listener_count_for::<PlayerInteractEvent>(),
+        1
+    );
+    assert_eq!(
+        host.event_bus()
+            .listener_count_for::<EntityDamageByEntityEvent>(),
+        1
+    );
+    assert_eq!(
+        host.event_bus().listener_count_for::<BlockExplodeEvent>(),
+        1
+    );
 
     let registered = host.services().require::<ClaimsService>()?;
     assert!(Arc::ptr_eq(&registered, &service));
@@ -146,5 +266,117 @@ fn claims_plugin_boots_serves_commands_protects_blocks_and_tears_down() -> SdkRe
     assert!(host.services().is_empty());
     assert!(host.folia().folia_handle().is_empty());
     assert!(service.is_empty());
+    assert!(
+        data_dir
+            .join(ClaimsPlugin::NAME)
+            .join("claims.json")
+            .exists()
+    );
+    fs::remove_dir_all(&data_dir).ok();
+    Ok(())
+}
+
+#[test]
+fn claims_persist_across_restart_and_guard_pvp_explosions_and_interaction() -> SdkResult<()> {
+    let config = ClaimsConfig {
+        min_claim_blocks: 1,
+        starting_claim_blocks: 10_000,
+        ..ClaimsConfig::default()
+    };
+    let plugin = ClaimsPlugin::with_config(config);
+    let service = plugin.service();
+    let mut manager = PluginManager::new();
+    manager.register(Box::new(plugin))?;
+
+    let data_dir = temp_data_dir("persistence");
+    let mut host = LiveServerHost::new();
+    host.server_mut().set_data_dir(&data_dir);
+    assert_eq!(manager.enable_all(&mut host)?, vec![ClaimsPlugin::NAME]);
+
+    let world = WorldId::new("overworld")?;
+    host.server_mut().add_world(MockWorld::new(world.clone()));
+    let owner_location = Location::at(world.clone(), 10.5, 64.0, 10.5);
+    let (owner_entity, owner) = spawn_player_entity(&mut host, &world, owner_location.clone())?;
+    let (friend_entity, friend) = spawn_player_entity(
+        &mut host,
+        &world,
+        Location::at(world.clone(), 12.5, 64.0, 12.5),
+    )?;
+
+    {
+        let mut manager = service.manager();
+        manager.register_player("Steve", Uuid::from_u128(owner.as_u128()));
+        manager.register_player("Alex", Uuid::from_u128(friend.as_u128()));
+    }
+
+    let friend_uuid = Uuid::from_u128(friend.as_u128());
+    let actor = CommandActor::player(PlayerRef::new(owner, "Steve"), Some(owner_location));
+    let (result, messages) = dispatch(&mut host, &actor, "/claim 2");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("Claim #1 created"), "{messages:?}");
+
+    let (result, messages) = dispatch(&mut host, &actor, "/claimlist");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages.join("\n").contains("#1"), "{messages:?}");
+
+    let (result, messages) = dispatch(&mut host, &actor, "/claimmode chunk");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("chunk"), "{messages:?}");
+
+    let (result, messages) = dispatch(&mut host, &actor, "/subdivideclaims");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("Subdivision mode"), "{messages:?}");
+
+    let (result, messages) = dispatch(&mut host, &actor, "/extendclaim 1 north");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("Extended claim #1"), "{messages:?}");
+
+    manager.disable_all(&mut host)?;
+    assert!(service.is_empty());
+
+    manager.enable_plugin(ClaimsPlugin::NAME, &mut host)?;
+    assert_eq!(
+        manager.state(ClaimsPlugin::NAME),
+        Some(&PluginState::Enabled)
+    );
+    assert_eq!(service.claim_count(), 1);
+    assert_eq!(host.commands().command_count(), 7);
+
+    let rock = BlockPos::new(10, 64, 10);
+
+    let mut outsider_break = break_event(&world, rock, friend);
+    dispatch_event(&mut host, &mut outsider_break)?;
+    assert!(outsider_break.cancelled);
+
+    let mut owner_break = break_event(&world, rock, owner);
+    dispatch_event(&mut host, &mut owner_break)?;
+    assert!(!owner_break.cancelled);
+
+    let mut outsider_interact = interact_event(&world, rock, friend);
+    dispatch_event(&mut host, &mut outsider_interact)?;
+    assert!(outsider_interact.is_cancelled());
+
+    let mut owner_interact = interact_event(&world, rock, owner);
+    dispatch_event(&mut host, &mut owner_interact)?;
+    assert!(!owner_interact.is_cancelled());
+
+    let mut explosion = explode_event(&world, rock);
+    dispatch_event(&mut host, &mut explosion)?;
+    assert!(explosion.cancelled);
+
+    let mut pvp = pvp_event(&world, rock, owner_entity, friend_entity)?;
+    dispatch_event(&mut host, &mut pvp)?;
+    assert!(pvp.cancelled);
+
+    let (result, messages) = dispatch(&mut host, &actor, &format!("/trust {friend_uuid}"));
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("Trusted"), "{messages:?}");
+
+    let mut trusted_pvp = pvp_event(&world, rock, owner_entity, friend_entity)?;
+    dispatch_event(&mut host, &mut trusted_pvp)?;
+    assert!(!trusted_pvp.cancelled);
+
+    manager.disable_all(&mut host)?;
+    fs::remove_dir_all(&data_dir).ok();
     Ok(())
 }

@@ -1,11 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::claims::{Claim, ClaimDimension, ClaimId, ClaimOwner};
 use crate::error::ClaimError;
 use crate::geom::{BlockBox, BlockPos, ChunkPos};
 use crate::trust::TrustLevel;
+
+/// Serializable form of a [`ClaimStore`]. The chunk index is rebuilt on load.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimSnapshot {
+    pub next_id: u64,
+    pub claims: Vec<Claim>,
+}
 
 /// In-memory claim index. The chunk index keeps point and box lookups from
 /// scanning every claim while the authoritative data stays in one ordered map.
@@ -247,6 +255,28 @@ impl ClaimStore {
                 }
             }
         });
+    }
+
+    /// Serializable snapshot that preserves the id allocator.
+    pub fn snapshot(&self) -> ClaimSnapshot {
+        ClaimSnapshot {
+            next_id: self.next_id,
+            claims: self.claims.values().cloned().collect(),
+        }
+    }
+
+    /// Rebuild the store and index from a snapshot. Claims are re-validated in
+    /// id order, which keeps parents ahead of their subclaims.
+    pub fn from_snapshot(snapshot: ClaimSnapshot) -> Result<Self, ClaimError> {
+        let mut store = Self {
+            claims: BTreeMap::new(),
+            chunk_index: HashMap::new(),
+            next_id: snapshot.next_id,
+        };
+        for claim in snapshot.claims {
+            store.insert(claim)?;
+        }
+        Ok(store)
     }
 
     /// Convenience constructor used by tests and embedders that already hold a
