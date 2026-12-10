@@ -380,3 +380,29 @@ fn claims_persist_across_restart_and_guard_pvp_explosions_and_interaction() -> S
     fs::remove_dir_all(&data_dir).ok();
     Ok(())
 }
+
+#[cfg(feature = "vault")]
+#[test]
+fn binds_vault_registry_economy_when_present() -> SdkResult<()> {
+    use sunrise_vault::{Economy, MemoryEconomy, ServicePriority, VaultRegistry};
+
+    let data_dir = temp_data_dir("vault-bind");
+    let registry = Arc::new(VaultRegistry::new());
+    let economy: Arc<dyn Economy> = Arc::new(MemoryEconomy::new());
+    registry.register_economy("test-vault", ServicePriority::Normal, economy);
+
+    let mut host = LiveServerHost::new();
+    host.server_mut().set_data_dir(&data_dir);
+    host.plugin_context("test-host")
+        .register_service(Arc::clone(&registry))?;
+
+    let mut manager = PluginManager::new();
+    manager.register(Box::new(ClaimsPlugin::new()))?;
+    manager.enable_all(&mut host)?;
+    let service = host.services().require::<ClaimsService>()?;
+    assert!(service.manager().economy().is_some());
+
+    manager.disable_all(&mut host)?;
+    fs::remove_dir_all(&data_dir).ok();
+    Ok(())
+}

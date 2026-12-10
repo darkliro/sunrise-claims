@@ -203,6 +203,18 @@ impl Plugin for ClaimsPlugin {
 
         ctx.register_service(Arc::clone(&self.service))?;
 
+        #[cfg(feature = "vault")]
+        if let Some(registry) = ctx
+            .server()
+            .services()
+            .get::<sunrise_vault::VaultRegistry>()
+            && let Some(economy) = registry.economy()
+        {
+            self.service
+                .lock()
+                .set_economy(Arc::new(crate::economy::VaultEconomy::new(economy)));
+        }
+
         let break_service = Arc::clone(&self.service);
         ctx.subscribe_cancellable::<BlockBreakEvent>(
             EventPriority::High,
