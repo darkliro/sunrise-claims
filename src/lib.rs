@@ -14,6 +14,7 @@ pub mod error;
 pub mod geom;
 pub mod manager;
 pub mod protection;
+pub mod sdk_plugin;
 pub mod store;
 pub mod trust;
 
@@ -25,6 +26,7 @@ pub use error::ClaimError;
 pub use geom::{BlockBox, BlockPos, ChunkPos, Facing};
 pub use manager::{ClaimBlocks, ClaimOutcome, ClaimsManager, PlayerDirectory};
 pub use protection::{DenyReason, ProtectionAction, ProtectionDecision, ProtectionQuery};
+pub use sdk_plugin::{ClaimsPlugin, ClaimsService};
 pub use store::ClaimStore;
 pub use trust::TrustLevel;
 
@@ -39,6 +41,7 @@ pub mod prelude {
     pub use crate::protection::{
         DenyReason, ProtectionAction, ProtectionDecision, ProtectionQuery,
     };
+    pub use crate::sdk_plugin::{ClaimsPlugin, ClaimsService};
     pub use crate::store::ClaimStore;
     pub use crate::trust::TrustLevel;
 }

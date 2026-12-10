@@ -14,6 +14,7 @@ vault = ["dep:sunrise-vault"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["serde", "v4"] }
+sunrise-plugin-sdk = { path = "../sunrise-plugin-sdk", version = "3.3.0" }
 sunrise-vault = { path = "../sunrise-vault", optional = true }
 
 [lints.clippy]

@@ -143,15 +143,21 @@ name = "sunrise-claims"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sunrise-plugin-sdk",
  "sunrise-vault",
  "uuid",
 ]
+
+[[package]]
+name = "sunrise-plugin-sdk"
+version = "3.3.0"
 
 [[package]]
 name = "sunrise-vault"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sunrise-plugin-sdk",
  "uuid",
 ]
 
