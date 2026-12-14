@@ -1,4 +1,4 @@
-//! End-to-end lifecycle test for `sunrise-claims` as an SDK v3.3.0 plugin.
+//! End-to-end lifecycle test for `sunrise-claims` as a `sunrise-plugin-sdk` plugin.
 
 use std::fs;
 use std::path::PathBuf;

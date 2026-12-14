@@ -153,7 +153,7 @@ impl Default for ClaimsService {
     }
 }
 
-/// `sunrise-plugin-sdk` v3.3.0 host binding for `sunrise-claims`.
+/// `sunrise-plugin-sdk` host binding for `sunrise-claims`.
 pub struct ClaimsPlugin {
     meta: PluginMeta,
     service: Arc<ClaimsService>,

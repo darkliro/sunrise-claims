@@ -30,13 +30,13 @@ to buy / 0.5 to sell.
 | --- | --- |
 | Plugin struct | `ClaimsPlugin` |
 | Manifest name | `sunrise-claims` |
-| API version | `ApiVersion::new(3, 5)` |
+| API version | `ApiVersion::new(5, 0)` |
 | Registered service | `ClaimsService` |
 | Soft dependencies | `sunrise-vault` |
 | Host hooks | seven commands, block/interact/damage/explosion listeners |
 
 The crate is built against [`sunrise-plugin-sdk`](https://github.com/darkliro/sunrise-plugin-sdk)
-v3.5.0; `Cargo.lock` pins the SDK to `3.5.0`.
+v5.0.0; `Cargo.lock` pins the SDK to `5.0.0`.
 
 `sunrise-vault` is only consulted when the crate is built with the `vault` feature; the
 service is optional and the engine works without an economy.
