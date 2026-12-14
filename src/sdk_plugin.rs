@@ -1,4 +1,4 @@
-//! `sunrise-plugin-sdk` v3.3.0 host binding for the land-claim engine.
+//! `sunrise-plugin-sdk` host binding for the land-claim engine.
 
 use std::fs;
 use std::path::PathBuf;
@@ -169,7 +169,7 @@ impl ClaimsPlugin {
 
     pub fn with_config(config: ClaimsConfig) -> Self {
         let mut meta = PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
-            .with_api_version(ApiVersion::new(4, 0));
+            .with_api_version(ApiVersion::new(5, 0));
         meta.soft_depends.push(VAULT_SOFT_DEPENDENCY.to_owned());
         Self {
             meta,
@@ -526,4 +526,17 @@ fn player_uuid(server: &mut dyn ServerContext, world: &WorldId, entity: EntityId
         });
     });
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_plugin_declares_the_v50_api() {
+        let plugin = ClaimsPlugin::new();
+        let meta = plugin.meta();
+        assert_eq!(meta.name, PLUGIN_NAME);
+        assert_eq!(meta.api_version, Some(ApiVersion::new(5, 0)));
+    }
 }
