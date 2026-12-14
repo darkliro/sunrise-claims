@@ -118,6 +118,8 @@ fn pvp_event(
     )?;
     Ok(EntityDamageByEntityEvent {
         entity_id: victim,
+        world: world.clone(),
+        pos,
         damager_id: damager,
         damage: 1.0,
         final_damage: 1.0,

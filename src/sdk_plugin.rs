@@ -169,7 +169,7 @@ impl ClaimsPlugin {
 
     pub fn with_config(config: ClaimsConfig) -> Self {
         let mut meta = PluginMeta::new(Self::NAME, env!("CARGO_PKG_VERSION"))
-            .with_api_version(ApiVersion::new(5, 0));
+            .with_api_version(ApiVersion::new(6, 0));
         meta.soft_depends.push(VAULT_SOFT_DEPENDENCY.to_owned());
         Self {
             meta,
@@ -537,6 +537,6 @@ mod tests {
         let plugin = ClaimsPlugin::new();
         let meta = plugin.meta();
         assert_eq!(meta.name, PLUGIN_NAME);
-        assert_eq!(meta.api_version, Some(ApiVersion::new(5, 0)));
+        assert_eq!(meta.api_version, Some(ApiVersion::new(6, 0)));
     }
 }
