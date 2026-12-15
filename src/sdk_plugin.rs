@@ -1,5 +1,6 @@
 //! `sunrise-plugin-sdk` host binding for the land-claim engine.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -14,7 +15,7 @@ use sunrise_plugin_sdk::error::{SdkError, SdkResult};
 use sunrise_plugin_sdk::event::{Cancellable, EventPriority};
 use sunrise_plugin_sdk::events::block::{BlockBreakEvent, BlockExplodeEvent, BlockPlaceEvent};
 use sunrise_plugin_sdk::events::entity::EntityDamageByEntityEvent;
-use sunrise_plugin_sdk::events::player::{InteractAction, PlayerInteractEvent};
+use sunrise_plugin_sdk::events::player::{InteractAction, PlayerInteractEvent, PlayerQuitEvent};
 use sunrise_plugin_sdk::feedback::{Particle, Sound, SoundCategory};
 use sunrise_plugin_sdk::identity::{PlayerId, WorldId};
 use sunrise_plugin_sdk::manager::{Plugin, PluginContext};
@@ -28,7 +29,7 @@ use uuid::Uuid;
 use crate::commands::{self, CommandContext as EngineCommandContext};
 use crate::config::ClaimsConfig;
 use crate::geom::{BlockPos, Facing};
-use crate::manager::ClaimsManager;
+use crate::manager::{ClaimBlocks, ClaimsManager};
 use crate::protection::{ProtectionAction, ProtectionQuery};
 use crate::store::{ClaimSnapshot, ClaimStore};
 
@@ -42,6 +43,8 @@ const CLAIMS_FILE_VERSION: u32 = 1;
 struct PersistedClaims {
     version: u32,
     store: ClaimSnapshot,
+    #[serde(default)]
+    blocks: BTreeMap<Uuid, ClaimBlocks>,
 }
 
 /// Thread-safe facade over [`ClaimsManager`] shared between the service registry, commands
@@ -139,7 +142,9 @@ impl ClaimsService {
         }
         let store = ClaimStore::from_snapshot(persisted.store)
             .map_err(|error| format!("rebuild claims from {}: {error}", path.display()))?;
-        self.lock().store = store;
+        let mut manager = self.lock();
+        manager.store = store;
+        manager.blocks = persisted.blocks;
         Ok(())
     }
 
@@ -148,9 +153,14 @@ impl ClaimsService {
         let Some(path) = self.persistence_path() else {
             return Ok(());
         };
+        let (store, blocks) = {
+            let manager = self.lock();
+            (manager.store.snapshot(), manager.blocks.clone())
+        };
         let persisted = PersistedClaims {
             version: CLAIMS_FILE_VERSION,
-            store: self.lock().store.snapshot(),
+            store,
+            blocks,
         };
         let json = serde_json::to_vec_pretty(&persisted)
             .map_err(|error| format!("serialize claims: {error}"))?;
@@ -357,6 +367,15 @@ impl Plugin for ClaimsPlugin {
                 }
             },
         );
+
+        let quit_service = Arc::clone(&self.service);
+        ctx.subscribe::<PlayerQuitEvent>(EventPriority::Normal, move |_event, server| {
+            if let Err(error) = quit_service.persist() {
+                server
+                    .logger()
+                    .error(PLUGIN_NAME, &format!("failed to save claims: {error}"));
+            }
+        });
 
         register_commands(ctx)
     }

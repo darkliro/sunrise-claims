@@ -5,16 +5,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sunrise_claims::ClaimBlocks;
 use sunrise_claims::config::ClaimsConfig;
 use sunrise_claims::sdk_plugin::{ClaimsPlugin, ClaimsService};
 use sunrise_plugin_sdk::actor::{CommandActor, VecMessageSink};
 use sunrise_plugin_sdk::combat::{DamageCause, DamageSource};
 use sunrise_plugin_sdk::entity::{EntityId, EquipmentSlot};
 use sunrise_plugin_sdk::error::SdkResult;
-use sunrise_plugin_sdk::event::{Cancellable, dispatch_event};
+use sunrise_plugin_sdk::event::{Cancellable, dispatch_event, dispatch_event_observe};
 use sunrise_plugin_sdk::events::block::{BlockBreakEvent, BlockExplodeEvent, BlockPlaceEvent};
 use sunrise_plugin_sdk::events::entity::EntityDamageByEntityEvent;
-use sunrise_plugin_sdk::events::player::{EventResult, InteractAction, PlayerInteractEvent};
+use sunrise_plugin_sdk::events::player::{
+    EventResult, InteractAction, PlayerInteractEvent, PlayerQuitEvent,
+};
 use sunrise_plugin_sdk::identity::{PlayerId, PlayerRef, WorldId};
 use sunrise_plugin_sdk::live_host::LiveServerHost;
 use sunrise_plugin_sdk::manager::{PluginManager, PluginState};
@@ -378,6 +381,145 @@ fn claims_persist_across_restart_and_guard_pvp_explosions_and_interaction() -> S
     dispatch_event(&mut host, &mut trusted_pvp)?;
     assert!(!trusted_pvp.cancelled);
 
+    manager.disable_all(&mut host)?;
+    fs::remove_dir_all(&data_dir).ok();
+    Ok(())
+}
+
+#[test]
+fn claim_block_balances_survive_disable_and_reload() -> SdkResult<()> {
+    let config = ClaimsConfig {
+        min_claim_blocks: 1,
+        starting_claim_blocks: 10_000,
+        ..ClaimsConfig::default()
+    };
+    let plugin = ClaimsPlugin::with_config(config.clone());
+    let service = plugin.service();
+    let mut manager = PluginManager::new();
+    manager.register(Box::new(plugin))?;
+
+    let data_dir = temp_data_dir("blocks-disable");
+    let mut host = LiveServerHost::new();
+    host.server_mut().set_data_dir(&data_dir);
+    manager.enable_all(&mut host)?;
+
+    let world = WorldId::new("overworld")?;
+    let owner = PlayerId::new(0x4444_4444_4444_4444_4444_4444_4444_4444);
+    let owner_uuid = Uuid::from_u128(owner.as_u128());
+    service.manager().register_player("Steve", owner_uuid);
+    let location = Location::at(world.clone(), 10.5, 64.0, 10.5);
+    let actor = CommandActor::player(PlayerRef::new(owner, "Steve"), Some(location));
+
+    let (result, messages) = dispatch(&mut host, &actor, "/claim 2");
+    assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+    assert!(messages[0].contains("Claim #1 created"), "{messages:?}");
+
+    {
+        let mut inner = service.manager();
+        inner.accrue_blocks(owner_uuid, 333);
+        inner
+            .blocks
+            .get_mut(&owner_uuid)
+            .expect("owner ledger")
+            .add_bonus(42);
+    }
+    let expected = ClaimBlocks {
+        accrued: 10_333,
+        bonus: 42,
+        used: 25,
+    };
+    assert_eq!(service.manager().blocks_for(owner_uuid), expected);
+
+    manager.disable_all(&mut host)?;
+    assert_eq!(service.manager().blocks_for(owner_uuid).used, 0);
+
+    manager.enable_plugin(ClaimsPlugin::NAME, &mut host)?;
+    assert_eq!(service.claim_count(), 1);
+    assert_eq!(service.manager().blocks_for(owner_uuid), expected);
+
+    manager.disable_all(&mut host)?;
+    fs::remove_dir_all(&data_dir).ok();
+    Ok(())
+}
+
+#[test]
+fn claim_block_balances_survive_crash_after_mutation_and_quit() -> SdkResult<()> {
+    let config = ClaimsConfig {
+        min_claim_blocks: 1,
+        starting_claim_blocks: 10_000,
+        ..ClaimsConfig::default()
+    };
+    let data_dir = temp_data_dir("blocks-crash");
+    let world = WorldId::new("overworld")?;
+    let owner = PlayerId::new(0x5555_5555_5555_5555_5555_5555_5555_5555);
+    let owner_uuid = Uuid::from_u128(owner.as_u128());
+    let location = Location::at(world.clone(), 10.5, 64.0, 10.5);
+    let actor = CommandActor::player(PlayerRef::new(owner, "Steve"), Some(location));
+
+    let after_claim = {
+        let plugin = ClaimsPlugin::with_config(config.clone());
+        let service = plugin.service();
+        let mut manager = PluginManager::new();
+        manager.register(Box::new(plugin))?;
+        let mut host = LiveServerHost::new();
+        host.server_mut().set_data_dir(&data_dir);
+        manager.enable_all(&mut host)?;
+        service.manager().register_player("Steve", owner_uuid);
+        let (result, _) = dispatch(&mut host, &actor, "/claim 2");
+        assert!(matches!(result, Ok(CommandResult::Ok(Some(_)))));
+        service.manager().blocks_for(owner_uuid)
+        // Dropping host/manager without disable simulates a crash after the mutating command.
+    };
+    assert_eq!(after_claim.used, 25);
+
+    let expected = {
+        let plugin = ClaimsPlugin::with_config(config.clone());
+        let service = plugin.service();
+        let mut manager = PluginManager::new();
+        manager.register(Box::new(plugin))?;
+        let mut host = LiveServerHost::new();
+        host.server_mut().set_data_dir(&data_dir);
+        manager.enable_all(&mut host)?;
+        assert_eq!(service.claim_count(), 1);
+        assert_eq!(service.manager().blocks_for(owner_uuid), after_claim);
+        {
+            let mut inner = service.manager();
+            inner.accrue_blocks(owner_uuid, 777);
+            inner
+                .blocks
+                .get_mut(&owner_uuid)
+                .expect("owner ledger")
+                .add_bonus(55);
+        }
+        dispatch_event_observe(
+            &mut host,
+            &mut PlayerQuitEvent {
+                player: owner,
+                quit_message: None,
+            },
+        )?;
+        service.manager().blocks_for(owner_uuid)
+        // Drop without disable to prove the quit event saved the accrual state.
+    };
+
+    let plugin = ClaimsPlugin::with_config(config);
+    let service = plugin.service();
+    let mut manager = PluginManager::new();
+    manager.register(Box::new(plugin))?;
+    let mut host = LiveServerHost::new();
+    host.server_mut().set_data_dir(&data_dir);
+    manager.enable_all(&mut host)?;
+    assert_eq!(service.claim_count(), 1);
+    let loaded = service.manager().blocks_for(owner_uuid);
+    assert_eq!(loaded, expected);
+    assert_eq!(
+        loaded,
+        ClaimBlocks {
+            accrued: 10_777,
+            bonus: 55,
+            used: 25,
+        }
+    );
     manager.disable_all(&mut host)?;
     fs::remove_dir_all(&data_dir).ok();
     Ok(())

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::claims::{Claim, ClaimDimension, ClaimFlags, ClaimId, ClaimOwner};
@@ -49,7 +50,7 @@ impl PlayerDirectory {
 
 /// Claim-block balance for one player. `used` is the running cost of every
 /// top-level claim the player owns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ClaimBlocks {
     pub accrued: u64,
     pub bonus: u64,

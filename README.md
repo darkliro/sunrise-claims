@@ -30,13 +30,18 @@ to buy / 0.5 to sell.
 | --- | --- |
 | Plugin struct | `ClaimsPlugin` |
 | Manifest name | `sunrise-claims` |
-| API version | `ApiVersion::new(7, 0)` |
+| API version | `ApiVersion::new(8, 0)` |
 | Registered service | `ClaimsService` |
 | Soft dependencies | `sunrise-vault` |
-| Host hooks | seven commands, block/interact/damage/explosion listeners |
+| Host hooks | seven commands, block/interact/damage/explosion listeners, player quit listener |
 
 The crate is built against [`sunrise-plugin-sdk`](https://github.com/darkliro/sunrise-plugin-sdk)
-v7.0.0; `Cargo.lock` pins the SDK to `7.0.0`.
+v8.1.2; `Cargo.lock` pins the SDK to `8.1.2`.
+
+On enable the plugin records its generation-bound `EffectOwner` and emits denial particles and
+sounds through the host's `EffectHost` when one is available (falling back silently when the host
+has no effect engine). World lookups resolve `WorldId` to the server's `WorldUuid` via the chunk
+world host and fall back to the original `WorldId` when no UUID mapping exists.
 
 `sunrise-vault` is only consulted when the crate is built with the `vault` feature; the
 service is optional and the engine works without an economy.
@@ -70,14 +75,15 @@ but the SDK binding runs commands as a non-admin player context.
 
 ## Persistence and protection
 
-- Claims are stored in `<data_dir>/claims.json` as a versioned snapshot (`version: 1`) of the
-  claim table and the next claim id.
+- Claims and per-player claim-block balances are stored in `<data_dir>/claims.json` as a
+  versioned snapshot (`version: 1`) of the claim table, the next claim id, and each player's
+  accrued, bonus, and used claim blocks.
 - Writes are atomic: a temporary file is renamed over `claims.json`, so a crash cannot leave
   a half-written claim store.
-- The file is loaded on enable, saved after every successful mutating command and saved again
-  on disable. A missing file is a first start, not an error.
-- Claim-block balances and per-player sessions are in-memory state; they start from the
-  configured defaults and are not part of `claims.json`.
+- The file is loaded on enable, saved after every successful mutating command, saved when a
+  player quits, and saved again on disable. A missing file is a first start, not an error.
+  Claim-block balances and accrual state survive restarts and crashes; only per-player sessions
+  (claim mode, pending corner, subdivide toggle) are in-memory and start from the defaults.
 - Protection listeners run at `EventPriority::High` for block break, block place, interact,
   player-versus-player damage and block explosions. They cancel the event when the query
   denies the action. All work is inline event handling; the plugin registers no scheduler
