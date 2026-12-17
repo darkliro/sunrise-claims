@@ -1,0 +1,33 @@
+name = "Sunrise Claims"
+summary = "GriefPrevention and Lands-compatible land claims with trust levels, claim blocks and protection listeners for Sunrise."
+description = """
+Land claim protection for Sunrise servers, compatible with GriefPrevention and Lands behaviour.
+
+## Features
+
+- 2D full-height and 3D claims with parent claims and subclaims
+- Golden-shovel corner selection and one-command chunk claiming
+- Four trust levels: `Access`, `Container`, `Build` and `Permission`
+- Claim-block balances with hourly accrual, configurable costs and optional `sunrise-vault` economy support
+- Protection queries and listeners for build, container, PvP and explosions
+- Atomic `claims.json` persistence with per-player balances surviving restarts
+
+## Commands
+
+- `/claim [radius] [3d]`, `/trust`, `/accesstrust`, `/containertrust`, `/permissiontrust`, `/untrust`, `/trustlist`, `/unclaim`, `/claimlist`, `/extendclaim`, `/subdivideclaims`, `/claimmode`
+
+## Requirements
+
+- Sunrise server with Plugin SDK 8.x (API 0.2), server side
+- Optional `sunrise-vault` soft dependency for buying and selling claim blocks
+"""
+authors = ["darkliro"]
+license = "MIT"
+homepage = "https://github.com/darkliro/sunrise-claims"
+issues = "https://github.com/darkliro/sunrise-claims/issues"
+icon = "icon.png"
+categories = ["management", "social"]
+
+[[screenshots]]
+path = "overview.png"
+caption = "Sunrise Claims overview"
