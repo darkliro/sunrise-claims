@@ -6,6 +6,8 @@
 //! protection questions. `sunrise-vault` is only pulled in behind the `vault`
 //! feature for the optional claim-block economy hook.
 
+#![forbid(unsafe_code)]
+
 pub mod claims;
 pub mod commands;
 pub mod config;

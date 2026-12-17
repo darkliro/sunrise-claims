@@ -1,8 +1,8 @@
 # sunrise-claims
 
-Land claims for [Sunrise](https://playsunrise.net/docs/modding) servers, with
-[GriefPrevention](https://github.com/TechFortress/GriefPrevention) and
-[Lands](https://github.com/Angeschossen/Lands)-shaped behaviour.
+Land claims for [Sunrise](https://playsunrise.net/docs/modding) servers, compatible
+with [GriefPrevention](https://github.com/TechFortress/GriefPrevention) and
+[Lands](https://github.com/Angeschossen/Lands) behaviour.
 
 The crate owns the claim model, trust levels, protection queries and the command surface. It
 has no server or world dependency: callers pass block coordinates and player UUIDs, and the
@@ -36,7 +36,15 @@ to buy / 0.5 to sell.
 | Host hooks | seven commands, block/interact/damage/explosion listeners, player quit listener |
 
 The crate is built against [`sunrise-plugin-sdk`](https://github.com/darkliro/sunrise-plugin-sdk)
-v8.1.2; `Cargo.lock` pins the SDK to `8.1.2`.
+v8.1.2; `Cargo.toml` pins the git tag `v8.1.2` and `Cargo.lock` pins the SDK to
+`8.1.2`, so no local sibling checkout is required.
+
+## Clean-room provenance
+
+Clean-room implementation: zero upstream Java code is copied, translated, linked,
+or vendored. The crate is written from scratch against the Sunrise SDK and the
+documented behaviour of GriefPrevention and Lands, and aims to be compatible with
+that behaviour.
 
 On enable the plugin records its generation-bound `EffectOwner` and emits denial particles and
 sounds through the host's `EffectHost` when one is available (falling back silently when the host
